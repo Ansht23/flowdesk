@@ -90,6 +90,7 @@ export default function Desk() {
     [mobile, menu] = useState(false),
     [dark, theme] = useState(false),
     [month, monthSet] = useState(0),
+    [command, queryCommand] = useState(""),
     [error, problem] = useState("");
   const lock = useRef(false),
     seq = useRef(0);
@@ -118,12 +119,23 @@ export default function Desk() {
               },
               body: JSON.stringify({ project: pid, space, ...args, action }),
             }
-          : {},
+          : silent && s
+            ? {
+                headers: {
+                  "X-Workspace-Version": String(s.version),
+                  "X-Member": s.me.id,
+                },
+              }
+            : {},
       );
+      if (r.status === 204) return;
       const data = await r.json();
       if (n !== seq.current) return;
       if (!r.ok) throw Error(data.error);
       if (data.reload) {
+        if (action === "logout")
+          for (const key of Object.keys(sessionStorage))
+            if (key.startsWith("brief:")) sessionStorage.removeItem(key);
         localStorage.removeItem("desk");
         location.replace("/");
         return;
@@ -181,6 +193,31 @@ export default function Desk() {
     return () => clearInterval(t);
   }, [s, pid]);
   const recent = useRef(Date.now());
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!s || modal || busy || join) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        queryCommand("");
+        open("Commands");
+      } else if (
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !(e.target as HTMLElement)?.closest(
+          "textarea,input,select,[contenteditable]",
+        ) &&
+        e.key === "n" &&
+        s.me.role !== "Viewer"
+      ) {
+        e.preventDefault();
+        edit(blank);
+        open("Task");
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [s, modal, busy, join]);
   if (!s)
     return (
       <div className="loading">
@@ -198,7 +235,12 @@ export default function Desk() {
             </button>
           </>
         ) : (
-          "Opening Flowdesk…"
+          <div className="loadingBoard" role="status">
+            Opening Flowdesk…
+            <div />
+            <div />
+            <div />
+          </div>
         )}
       </div>
     );
@@ -413,6 +455,17 @@ export default function Desk() {
           {s.name}
           <ChevronRight />
           {p.name}
+          <button
+            className="commands"
+            title="Commands (Ctrl or ⌘ K)"
+            aria-label="Commands"
+            onClick={() => {
+              queryCommand("");
+              popup("Commands");
+            }}
+          >
+            <Search />
+          </button>
           <button className="sync" onClick={() => request()}>
             {busy ? "Saving…" : "Refresh"}
           </button>
@@ -677,7 +730,8 @@ export default function Desk() {
           )}
           {view === "Brief" && (
             <Brief
-              key={p.id}
+              key={s.me.id + s.id + p.id}
+              storageKey={"brief:" + s.me.id + ":" + s.id + ":" + p.id}
               p={p}
               can={can && !busy}
               save={async (doc, revision) =>
@@ -725,7 +779,43 @@ export default function Desk() {
       {modal && (
         <Modal close={close}>
           <h2>{modal === "Task" ? task.id || "New task" : modal}</h2>
-          {modal === "Save workspace" || modal === "Sign in" ? (
+          {modal === "Commands" ? (
+            <div className="palette">
+              <input
+                aria-label="Find a view or task"
+                placeholder="Find a view or task…"
+                autoFocus
+                value={command}
+                onChange={(e) => queryCommand(e.target.value)}
+              />
+              <small>Ctrl / ⌘ K · Commands {can && " · N · New task"}</small>
+              {[...views, "My tasks", "People", ...(can ? ["New task"] : [])]
+                .filter((v) => v.toLowerCase().includes(command.toLowerCase()))
+                .map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => {
+                      close();
+                      if (v === "New task") inspect(blank);
+                      else change(v);
+                    }}
+                  >
+                    {v}
+                  </button>
+                ))}
+              {p.tasks
+                .filter((t) =>
+                  (t.id + " " + t.title)
+                    .toLowerCase()
+                    .includes(command.toLowerCase()),
+                )
+                .map((t) => (
+                  <button key={t.id} onClick={() => inspect(t)}>
+                    {t.id} · {t.title}
+                  </button>
+                ))}
+            </div>
+          ) : modal === "Save workspace" || modal === "Sign in" ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -992,52 +1082,96 @@ function Brief({
   p,
   can,
   save,
+  storageKey,
 }: {
   p: Project;
   can: boolean;
   save: (doc: string, rev: number) => Promise<boolean>;
+  storageKey: string;
 }) {
-  const [draft, set] = useState(p.doc),
-    [rev, version] = useState(p.docRev),
-    [status, msg] = useState("");
+  const [local, set] = useState<{ doc: string; rev: number } | null>(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+      if (
+        saved &&
+        typeof saved.doc === "string" &&
+        Number.isInteger(saved.rev) &&
+        saved.doc !== p.doc
+      )
+        return saved;
+    } catch {}
+    return null;
+  });
+  const [status, msg] = useState(local ? "Recovered draft in this tab" : "");
+  const conflict = !!local && local.rev !== p.docRev;
+  function store(doc: string, rev: number) {
+    const next = doc === p.doc ? null : { doc, rev };
+    set(next);
+    try {
+      if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
+      else sessionStorage.removeItem(storageKey);
+      msg(next ? "Draft saved in this tab" : "");
+    } catch {
+      msg("Draft storage unavailable. Save before leaving.");
+    }
+  }
   return (
     <>
       <h2>Project brief</h2>
       <textarea
+        aria-label="Project brief"
         className="doc"
         readOnly={!can}
-        value={draft}
-        onChange={(e) => {
-          set(e.target.value);
-          msg("");
-        }}
+        value={local?.doc ?? p.doc}
+        onChange={(e) => store(e.target.value, local?.rev ?? p.docRev)}
         maxLength={20000}
       />
-      <div className="row">
-        {can && (
+      {conflict && (
+        <section className="conflict">
+          <h3>Someone saved a newer version</h3>
+          <p>
+            Review the latest brief below. Copy any changes you want into your
+            draft above.
+          </p>
+          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {p.doc}
+          </pre>
           <button
-            className="primary"
-            onClick={async () => {
-              if (await save(draft, rev)) {
-                version(rev + 1);
-                msg("Saved");
-              }
+            className="outline"
+            disabled={!can}
+            onClick={() => store(local.doc, p.docRev)}
+          >
+            Keep my draft for review
+          </button>
+        </section>
+      )}
+      <div className="row">
+        <button
+          className="primary"
+          disabled={!local || !can || conflict}
+          onClick={async () => {
+            if (local && (await save(local.doc, local.rev))) {
+              set(null);
+              sessionStorage.removeItem(storageKey);
+              msg("Saved to workspace");
+            }
+          }}
+        >
+          Save brief
+        </button>
+        {local && (
+          <button
+            className="outline"
+            disabled={!can}
+            onClick={() => {
+              if (confirm("Discard this draft and show the saved brief?"))
+                store(p.doc, p.docRev);
             }}
           >
-            Save brief
+            Discard draft
           </button>
         )}
         <span role="status">{status}</span>
-        {rev !== p.docRev && (
-          <button
-            onClick={() => {
-              set(p.doc);
-              version(p.docRev);
-            }}
-          >
-            Load latest version
-          </button>
-        )}
       </div>
     </>
   );

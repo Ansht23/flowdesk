@@ -370,7 +370,7 @@ article:hover {
   background: #d9f6ed;
 }
 .t3 {
-  color: #b35829;
+  color: #93421d;
   background: #ffeddd;
 }
 .foot {
@@ -649,5 +649,58 @@ textarea {
   }
   .art {
     height: 122px;
+  }
+}
+
+.commands,
+header .mobile,
+header .sync {
+  min-width: 40px;
+  min-height: 42px;
+  flex-shrink: 0;
+}
+.commands {
+  margin-left: auto;
+}
+.commands + .sync {
+  margin-left: 0;
+}
+.palette {
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.palette button {
+  text-align: left;
+  padding: 10px;
+  border-radius: 9px;
+}
+.palette button:is(:hover, :focus-visible) {
+  background: var(--tint);
+}
+.loadingBoard {
+  width: min(55vw, 360px);
+}
+.loadingBoard div {
+  height: 54px;
+  border-radius: 10px;
+  background: var(--pale);
+  margin-top: 10px;
+}
+.conflict {
+  border: 1px solid var(--line);
+  margin: 12px 0;
+  padding: 16px;
+}
+.row button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (max-width: 540px) {
+  header {
+    gap: 4px;
+    overflow-wrap: anywhere;
+    font-size: 12px;
   }
 }

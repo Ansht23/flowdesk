@@ -123,6 +123,23 @@ async function handle(req: Request, write: boolean) {
       await c.query("commit");
       return reply({ reload: true });
     }
+    if (!write && b.space && req.headers.has("X-Workspace-Version")) {
+      const latest = await c.query(
+        "select s.version from spaces s join members m on s.id=m.space where s.id=$1 and m.account=$2 and m.id=$3",
+        [b.space, user, req.headers.get("X-Member")],
+      );
+      if (
+        String(latest.rows[0]?.version) ===
+          req.headers.get("X-Workspace-Version") &&
+        latest.rowCount
+      ) {
+        await c.query("commit");
+        return new Response(null, {
+          status: 204,
+          headers: { "Cache-Control": "private, no-store" },
+        });
+      }
+    }
     const workspaces = async () =>
       (
         await c.query(

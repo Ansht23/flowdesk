@@ -83,3 +83,23 @@ test("An account preserves guest work across sign-in", async () => {
   assert.equal((await b()).id, space);
   await b({ action: "logout" });
 });
+
+test("Only the current member and matching revision skip the payload", async () => {
+  const first = await fetch(url),
+    s = await first.json();
+  const headers = {
+    cookie: first.headers.get("set-cookie").split(";")[0],
+    "X-Member": s.me.id,
+    "X-Workspace-Version": String(s.version),
+  };
+  const endpoint = url + "?space=" + s.id;
+  const same = await fetch(endpoint, { headers });
+  assert.equal(same.status, 204);
+  assert.equal(await same.text(), "");
+  const old = await fetch(endpoint, {
+    headers: { ...headers, "X-Workspace-Version": "0" },
+  });
+  assert.equal((await old.json()).id, s.id);
+  const guest = await fetch(endpoint, { headers: { ...headers, cookie: "" } });
+  assert.notEqual(guest.status, 204);
+});
