@@ -1,4 +1,25 @@
 export const lanes = ["Backlog", "In progress", "Review", "Done"];
+export const deadlines = [
+  "All dates",
+  "Overdue",
+  "Due today",
+  "Next 7 days",
+  "No date",
+];
+export function matchesDeadline(
+  task: Pick<Task, "due" | "lane">,
+  filter: string,
+  today: string,
+) {
+  if (filter === "All dates") return true;
+  if (task.lane === 3) return false;
+  if (filter === "No date") return !task.due;
+  if (!task.due) return false;
+  if (filter === "Overdue") return task.due < today;
+  if (filter === "Due today") return task.due === today;
+  const distance = (Date.parse(task.due) - Date.parse(today)) / 86400000;
+  return filter === "Next 7 days" && distance > 0 && distance <= 7;
+}
 export const tags = ["Design", "Engineering", "Research", "Marketing"];
 export const priorities = ["Low", "Medium", "High"];
 export type Comment = { author: string; body: string; at: string };

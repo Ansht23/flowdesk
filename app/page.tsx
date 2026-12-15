@@ -25,6 +25,8 @@ import {
 } from "lucide-react";
 import {
   lanes,
+  deadlines,
+  matchesDeadline,
   priorities,
   tags,
   day,
@@ -80,6 +82,7 @@ export default function Desk() {
     [task, edit] = useState<Task>(blank),
     [q, search] = useState(""),
     [priority, filter] = useState(""),
+    [deadline, setDeadline] = useState("All dates"),
     [alert, note] = useState(""),
     [busy, wait] = useState(false),
     [invite, link] = useState(""),
@@ -204,9 +207,11 @@ export default function Desk() {
     owner = s.me.role === "Owner";
   const selected = p.tasks.find((t) => t.id === task.id);
   const mine = view === "My tasks";
+  const today = day();
   const tasks = p.tasks.filter(
     (t) =>
       (!mine || t.owner === s.me.id) &&
+      matchesDeadline(t, deadline, today) &&
       (!priority || priority === t.priority) &&
       (t.title + " " + t.notes + " " + t.tag + " " + t.id)
         .toLowerCase()
@@ -227,6 +232,7 @@ export default function Desk() {
     menu(false);
     search("");
     filter("");
+    setDeadline("All dates");
   };
   const popup = (v: string) => {
     problem("");
@@ -478,7 +484,22 @@ export default function Desk() {
                   ))}
                 </select>
               </label>
-              <small>{tasks.length} tasks</small>
+              <label>
+                <Clock />
+                <select
+                  aria-label="Deadline filter"
+                  value={deadline}
+                  onChange={(e) => setDeadline(e.target.value)}
+                >
+                  {deadlines.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                {tasks.length} tasks
+                {deadline !== "All dates" && " · Open only (UTC)"}
+              </small>
             </div>
           )}
           {view === "Board" && (
